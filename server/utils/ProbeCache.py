@@ -14,7 +14,7 @@ class ProbeCache:
     
     async def get(self, key: str) -> Optional[Dict[str, Any]]:
         try:
-            data = await self.redis.get(f"probe:{key}")
+            data = await self.redis.get(f"probe_state:{key}")
             if data:
                 return json.loads(data) 
         except Exception as e:
@@ -24,7 +24,7 @@ class ProbeCache:
     async def set(self, key: str, state: Dict[str, Any]) -> bool:
         try:
             await self.redis.setex(
-                f"probe:{key}",
+                f"probe_state:{key}",
                 self.ttl,
                 json.dumps(state)
             )

@@ -61,6 +61,8 @@ async def websocket_ai_qa(websocket: WebSocket):
                     redis_client=redis_client
                 )
                 
+                question_data = payload.get("question") or {}
+                
                 if error or not payload:
                     await websocket.send_json(error or {
                         "error": True,
@@ -69,17 +71,19 @@ async def websocket_ai_qa(websocket: WebSocket):
                     })
                     continue
                 
-                survey_data = payload.get("survey") or {}
-                question_data = payload.get("question") or {}
-                
                 # Probe state management
                 current_key = f"{survey_response.su_id}-{survey_response.qs_id}-{survey_response.mo_id}"
                 session_no = 0
+                counter = 0
                 
                 cached_state = await probe_cache.get(current_key)
                 
                 if cached_state:
                     session_no = cached_state.get("session_no", 0)
+                    counter = cached_state.get("counter", 0)
+                    # increasing counter for every question if only increment on original question set this inside if block
+                    counter += 1
+                    
                     if (survey_response.question or "").strip() == (question_data.get("question", "") or "").strip():
                         session_no += 1
                         # clear user prev responses as new seession is being created
@@ -106,21 +110,23 @@ async def websocket_ai_qa(websocket: WebSocket):
 
                         # save response in db when message is streaming-ended
                         if parsed_response.get("message") == "streaming-ended":
-                            await save_probe_response(
-                                db_type=db_type, 
-                                survey_response=survey_response, 
-                                nsight_v2=parsed_response.get("response", {}), 
-                                probe=None, 
-                                session_no=session_no 
-                            )
                             new_state = {
                                 "session_no": session_no,
                                 "ended": True,
                                 "mo_id":    survey_response.mo_id,
                                 "su_id": survey_response.su_id,
                                 "qs_id": survey_response.qs_id,
+                                "simple_store": True,
+                                "counter":counter or 0
                             }
                             await probe_cache.set(current_key, new_state)
+                            await save_probe_response(
+                                db_type=db_type, 
+                                survey_response=survey_response, 
+                                nsight_v2=parsed_response.get("response", {}), 
+                                cached_state = new_state
+                            )
+                            logger.info(f"Response saved")
                             break
 
             except Exception as e:
